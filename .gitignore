@@ -1,0 +1,31 @@
+# Binaries and build output
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+
+# Test and profiling output
+coverage.out
+coverage.html
+*.prof
+
+# Local environment (never commit secrets; the example file is committed)
+.env
+.env.*
+!.env.example
+
+# Local Go workspace (used to develop this repo next to the signup service)
+go.work
+go.work.sum
+
+# Local data and logs
+/tmp/
+*.log
+/.data/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
