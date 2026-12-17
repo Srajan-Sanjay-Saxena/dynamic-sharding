@@ -10,3 +10,7 @@ Application-level sharding for PostgreSQL where **shards can be added while the 
 Status: work in progress. Nothing is implemented yet.
 
 Related: [high-throughput-signup](https://github.com/Srajan-Sanjay-Saxena/high-thorughput-signup), the service this is meant to plug into.
+
+## License
+
+[MIT](LICENSE)
