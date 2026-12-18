@@ -4,49 +4,46 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
-	"strings"
 
+	envparser "github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
+
+	"github.com/Srajan-Sanjay-Saxena/dynamic-sharding/services/ssm"
 )
 
-// source returns configuration values keyed by environment-variable name
-// (for example DB_SHARD_DSNS). Every source produces the same shape, so one
-// parser and one set of struct tags serve all environments.
-type source interface {
-	values(ctx context.Context) (map[string]string, error)
+// sourceContract is where config values come from.
+type sourceContract interface {
+	// LoadEnv returns the values keyed by env-var name, e.g. DB_SHARD_DSNS.
+	LoadEnv(ctx context.Context, env Environment) (map[string]string, error)
+	// LoadSourcePath says where they are read from (.env file or SSM path).
+	LoadSourcePath(ctx context.Context, env Environment) string
 }
 
-// sourceFor picks where an environment's configuration comes from.
-func sourceFor(ctx context.Context, env Environment) (source, error) {
-	if env.UsesParameterStore() {
-		return newSSMSource(ctx, env)
+// devSource (development): process env vars, plus the .env file for anything not already set.
+type devSource struct{}
+
+func (s devSource) LoadSourcePath(context.Context, Environment) string { return ".env.development" }
+
+func (s devSource) LoadEnv(ctx context.Context, env Environment) (map[string]string, error) {
+	// godotenv.Load never overrides a variable that is already set, so real env vars win.
+	if err := godotenv.Load(s.LoadSourcePath(ctx, env)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
 	}
-	return envSource{dotenvPath: ".env"}, nil
+	return envparser.ToMap(os.Environ()), nil
 }
 
-// envSource reads the process environment, plus an optional local .env file.
-// Variables that are really set win over the file.
-type envSource struct {
-	dotenvPath string // "" disables the file
+// prodSource (staging and production): AWS SSM Parameter Store under /dynamic-sharding/<env>.
+type prodSource struct{}
+
+func (prodSource) LoadSourcePath(_ context.Context, env Environment) string {
+	return "/dynamic-sharding/" + string(env)
 }
 
-func (s envSource) values(context.Context) (map[string]string, error) {
-	out := make(map[string]string)
-
-	if s.dotenvPath != "" {
-		fromFile, err := godotenv.Read(s.dotenvPath)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		maps.Copy(out, fromFile)
+func (s prodSource) LoadEnv(ctx context.Context, env Environment) (map[string]string, error) {
+	client, err := ssm.New(ctx, s.LoadSourcePath(ctx, env))
+	if err != nil {
+		return nil, err
 	}
-
-	for _, kv := range os.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			out[k] = v
-		}
-	}
-	return out, nil
+	return client.Values(ctx)
 }

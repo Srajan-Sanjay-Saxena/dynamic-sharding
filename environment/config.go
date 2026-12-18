@@ -4,56 +4,73 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	envparser "github.com/caarlos0/env/v11"
 )
 
-// Config is the whole service configuration. Each concern is its own struct
-// with its own env prefix and its own validation, so one section can change
-// without touching the others.
 type Config struct {
-	Env      Environment
-	Server   ServerConfig   `envPrefix:"SERVER_"`
-	Database DatabaseConfig `envPrefix:"DB_"`
-	Etcd     EtcdConfig     `envPrefix:"ETCD_"`
+	Environment Environment    // set by Load, not parsed; defaults to development
+	Server      ServerConfig   `envPrefix:"SERVER_"`
+	Database    DatabaseConfig `envPrefix:"DB_"`
+	Etcd        EtcdConfig     `envPrefix:"ETCD_"`
 }
 
-// Load reads the configuration for env: from AWS SSM Parameter Store for
-// staging and production, from the process environment (and .env) for development.
+type ServerConfig struct {
+	Port int `env:"PORT" envDefault:"8080"`
+}
+
+type DatabaseConfig struct {
+	// One DSN per shard, "|"-separated; position = shard index. Has passwords.
+	ShardDSNs []string `env:"SHARD_DSNS,required,notEmpty" envSeparator:"|"`
+	PoolSize  int      `env:"POOL_SIZE" envDefault:"7"`
+}
+
+type EtcdConfig struct {
+	Endpoints   []string      `env:"ENDPOINTS,required,notEmpty" envSeparator:","`
+	DialTimeout time.Duration `env:"DIAL_TIMEOUT" envDefault:"5s"`
+}
+
+// Load reads the config for env: SSM for staging/production, env vars + .env.development for development.
 func Load(ctx context.Context, env Environment) (Config, error) {
-	src, err := sourceFor(ctx, env)
-	if err != nil {
-		return Config{}, fmt.Errorf("configure %s source: %w", env, err)
+	var src sourceContract
+	switch env {
+	case Staging, Production:
+		src = prodSource{}
+	default:
+		env, src = Development, devSource{}
 	}
-	return load(ctx, env, src)
-}
 
-func load(ctx context.Context, env Environment, src source) (Config, error) {
-	vals, err := src.values(ctx)
+	vals, err := src.LoadEnv(ctx, env)
 	if err != nil {
-		return Config{}, fmt.Errorf("load %s configuration: %w", env, err)
+		return Config{}, err
 	}
-	return parse(env, vals)
-}
-
-// parse turns key/value pairs into a validated Config.
-func parse(env Environment, vals map[string]string) (Config, error) {
-	cfg := Config{Env: env}
-
+	cfg := Config{Environment: env}
 	if err := envparser.ParseWithOptions(&cfg, envparser.Options{Environment: vals}); err != nil {
-		return Config{}, fmt.Errorf("parse %s configuration: %w", env, err)
+		return Config{}, err
 	}
 	if err := cfg.validate(); err != nil {
-		return Config{}, fmt.Errorf("invalid %s configuration: %w", env, err)
+		return Config{}, err
 	}
 	return cfg, nil
 }
 
-// validate runs every section's own checks and reports all problems together.
+// validate checks only what the struct tags can't (required/notEmpty is already done by the parser).
 func (c Config) validate() error {
-	return errors.Join(
-		c.Server.validate(),
-		c.Database.validate(),
-		c.Etcd.validate(),
-	)
+	var errs []error
+	if p := c.Server.Port; p < 1 || p > 65535 {
+		errs = append(errs, fmt.Errorf("SERVER_PORT must be 1-65535, got %d", p))
+	}
+	if c.Database.PoolSize < 1 {
+		errs = append(errs, fmt.Errorf("DB_POOL_SIZE must be >= 1, got %d", c.Database.PoolSize))
+	}
+	if c.Etcd.DialTimeout <= 0 {
+		errs = append(errs, fmt.Errorf("ETCD_DIAL_TIMEOUT must be > 0, got %s", c.Etcd.DialTimeout))
+	}
+	return errors.Join(errs...)
+}
+
+// String keeps DSN passwords out of logs.
+func (d DatabaseConfig) String() string {
+	return fmt.Sprintf("{shards:%d pool_size:%d dsns:[redacted]}", len(d.ShardDSNs), d.PoolSize)
 }

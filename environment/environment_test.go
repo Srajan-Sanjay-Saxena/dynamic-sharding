@@ -62,12 +62,3 @@ func TestResolve_WhenFlagIsUnknown_ReturnsError(t *testing.T) {
 		t.Fatal("an unknown flag must be an error")
 	}
 }
-
-func TestEnvironmentUsesParameterStore_OnlyForStagingAndProduction(t *testing.T) {
-	want := map[Environment]bool{Development: false, Staging: true, Production: true}
-	for env, expected := range want {
-		if got := env.UsesParameterStore(); got != expected {
-			t.Errorf("%s.UsesParameterStore() = %v, want %v", env, got, expected)
-		}
-	}
-}

@@ -26,12 +26,6 @@ const (
 
 func (e Environment) String() string { return string(e) }
 
-// UsesParameterStore reports whether configuration comes from AWS SSM Parameter Store.
-// Development reads plain environment variables (and a local .env file) instead.
-func (e Environment) UsesParameterStore() bool {
-	return e == Staging || e == Production
-}
-
 // Resolve picks the environment: the --env flag wins over GO_ENV, and if neither
 // is set it falls back to development. An unknown value is an error, so a typo
 // like "prodution" can never silently load development settings.

@@ -29,11 +29,7 @@ func run() error {
 		return err
 	}
 
-	source := "environment variables / .env"
-	if env.UsesParameterStore() {
-		source = "AWS SSM " + environment.ParameterPath(env)
-	}
-	log.Printf("environment=%s config=%s", cfg.Env, source)
+	log.Printf("environment=%s", cfg.Environment)
 	log.Printf("server port=%d | database %s | etcd endpoints=%v dial_timeout=%s",
 		cfg.Server.Port, cfg.Database, cfg.Etcd.Endpoints, cfg.Etcd.DialTimeout)
 	return nil
