@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Srajan-Sanjay-Saxena/dynamic-sharding/environment"
+	"github.com/Srajan-Sanjay-Saxena/dynamic-sharding/logger"
 )
 
 func main() {
@@ -20,6 +21,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	log := logger.New(env)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -29,8 +31,11 @@ func run() error {
 		return err
 	}
 
-	log.Printf("environment=%s", cfg.Environment)
-	log.Printf("server port=%d | database %s | etcd endpoints=%v dial_timeout=%s",
-		cfg.Server.Port, cfg.Database, cfg.Etcd.Endpoints, cfg.Etcd.DialTimeout)
+	log.Info("config loaded",
+		"server_port", cfg.Server.Port,
+		"database", cfg.Database.String(), // String() redacts the DSNs
+		"etcd_endpoints", cfg.Etcd.Endpoints,
+		"etcd_dial_timeout", cfg.Etcd.DialTimeout.String(),
+	)
 	return nil
 }
